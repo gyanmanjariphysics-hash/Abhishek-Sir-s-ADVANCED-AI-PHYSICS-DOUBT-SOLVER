@@ -1,0 +1,112 @@
+import os
+import streamlit as st
+from PIL import Image
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+
+load_dotenv()
+
+st.set_page_config(page_title="JEE/NEET Physics Solver (EN/GU)", page_icon="⚛️")
+st.title("⚛️ JEE & NEET Physics Doubt Solver")
+st.caption("Supports English & Gujarati (ગુજરાતી) Questions, Diagrams, and Solutions")
+
+api_key = os.getenv("GEMINI_API_KEY")
+if not api_key:
+    st.error("Missing `GEMINI_API_KEY`. Add it to your `.env` file or environment variables.")
+    st.stop()
+
+client = genai.Client(api_key=api_key)
+
+# Exam & Language Selectors
+col1, col2 = st.columns(2)
+with col1:
+    exam_mode = st.selectbox(
+        "Target Exam:",
+        [
+            "JEE Main / Advanced (Deep Concepts + Shortcuts)",
+            "NEET / GUJCET (Speed + Formula/Ratio Tricks)",
+        ],
+    )
+with col2:
+    output_lang = st.selectbox(
+        "Solution Language:",
+        [
+            "English",
+            "Gujarati (ગુજરાતી)",
+            "Bilingual (Gujarati explanation + English Physics terms)",
+        ],
+    )
+
+# Image & Text Inputs
+uploaded_file = st.file_uploader(
+    "Upload question image (English or ગુજરાતી) / પ્રશ્નનો ફોટો અપલોડ કરો:",
+    type=["png", "jpg", "jpeg"],
+)
+question_text = st.text_area("Or type/paste your question here (પ્રશ્ન અહીં લખો):")
+
+image = None
+if uploaded_file:
+    image = Image.open(uploaded_file)
+    st.image(image, caption="Uploaded Doubt", use_container_width=True)
+
+# Dynamic Language Instruction
+if output_lang == "English":
+    lang_instruction = (
+        "If the input image/text is in Gujarati, first translate the problem statement "
+        "accurately into English, then write the entire solution in clear English."
+    )
+elif output_lang == "Gujarati (ગુજરાતી)":
+    lang_instruction = (
+        "Write the entire explanation in clear, natural Gujarati script (ગુજરાતી), "
+        "using standard GSEB/NCERT Gujarati physics terminology (e.g., વેગમાન, પ્રવેગ, "
+        "વિદ્યુતક્ષેત્ર, જડત્વની ચાકમાત્રા). Keep all mathematical variables and LaTeX "
+        "equations in standard English/Latin symbols."
+    )
+else:
+    lang_instruction = (
+        "Explain the concepts in simple Gujarati (ગુજરાતી), but keep key technical Physics "
+        "terms in English alongside Gujarati (e.g., 'કોણીય વેગમાન સંરક્ષણ (Conservation of "
+        "Angular Momentum)') so the student learns standard JEE/NEET terminology. Keep all "
+        "LaTeX equations in standard symbols."
+    )
+
+SYSTEM_PROMPT = f"""
+You are an expert Indian Physics faculty coaching students for {exam_mode}.
+{lang_instruction}
+
+Follow this strict 4-step structure:
+1. **Problem Statement & Given Data (SI Units):** Transcribe/translate the question cleanly, extract all values and diagram constraints (e.g., smooth/rough, inextensible string), and convert units to SI.
+2. **Core Concept & Exam Trap:** Identify the exact NCERT/JEE chapter and warn about any classic trap (e.g., checking limiting friction before assuming pure rolling, lens sign conventions).
+3. **Step-by-Step Solution:** Solve clearly using LaTeX ($...$ for inline, $$...$$ for block equations). Always use your Python code execution tool to verify algebra, calculus, and final numerical values.
+4. **Exam Shortcut / Elimination Trick:** Provide a fast JEE/NEET/GUJCET shortcut (e.g., Dimensional Analysis, Limiting Cases, Effective Mass, or Nodal Analysis) if applicable.
+"""
+
+if st.button("Solve Doubt / ઉકેલ મેળવો", type="primary"):
+    if not uploaded_file and not question_text.strip():
+        st.warning("Please upload an image or enter a question. / કૃપા કરીને ફોટો અપલોડ કરો અથવા પ્રશ્ન લખો.")
+    else:
+        with st.spinner("Analyzing diagram and verifying equations... / ગણતરી થઈ રહી છે..."):
+            contents = []
+            if image is not None:
+                contents.append(image)
+            if question_text.strip():
+                contents.append(f"Question/Context: {question_text.strip()}")
+
+            try:
+                response = client.models.generate_content(
+                    model="gemini-3.8 and above",
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        tools=[types.Tool(code_execution=types.ToolCodeExecution())],
+                        temperature=0.2,
+                    ),
+                )
+                st.markdown("### 📝 Solution / ઉકેલ")
+                if response.text:
+                    st.markdown(response.text)
+                else:
+                    st.info("No text solution was returned. Try rephrasing or uploading a clearer image.")
+            except Exception as e:
+                st.error(f"Error generating solution: {e}")
